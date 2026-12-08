@@ -525,22 +525,24 @@ impl App {
                 dot(ui, *theme::FG_2).on_hover_text("Unsaved changes");
             }
             cluster_gap(ui);
-            // View.
+            // View. These stay, drawn quieter until the pointer is on them.
             let mut nodes = self.workspace.is_open(&workspace::Tab::Nodes);
-            if toggle(
+            if toggle_quiet(
                 ui,
                 &mut nodes,
                 icons::SIDEBAR_SIMPLE,
                 &shortcut_hint(&Command::ToggleNodes),
+                false,
             )
             .clicked()
             {
                 self.workspace.toggle_panel(workspace::Tab::Nodes);
             }
-            if tool(ui, icons::FRAME_CORNERS, &shortcut_hint(&Command::FitView)).clicked() {
+            if tool_quiet(ui, icons::FRAME_CORNERS, &shortcut_hint(&Command::FitView)).clicked()
+            {
                 self.view.request_fit();
             }
-            if tool(
+            if tool_quiet(
                 ui,
                 icons::TREE_STRUCTURE,
                 "Arrange: auto-arrange the patch left → right (undo with Ctrl/⌘+Z)",
@@ -550,14 +552,15 @@ impl App {
                 self.view.request_arrange();
             }
             cluster_gap(ui);
-            // Canvas toggles.
+            // Canvas toggles. Gold while on, so a stuck snap or flow is visible.
             let snap_tip = format!("Snap nodes to the {} px grid", self.view.grid);
-            toggle(ui, &mut self.view.snap, icons::MAGNET, &snap_tip);
-            toggle(
+            toggle_quiet(ui, &mut self.view.snap, icons::MAGNET, &snap_tip, true);
+            toggle_quiet(
                 ui,
                 &mut self.view.wire_flow,
                 icons::FLOW_ARROW,
                 "Flow: animate data flowing along wires",
+                true,
             );
             cluster_gap(ui);
             // Transport: the whole patch's clock.
@@ -613,8 +616,6 @@ impl App {
                     icons::QUESTION,
                     "Keyboard shortcuts (?)",
                 );
-                ui.add_space(4.0);
-                ui.label(RichText::new(format!("{:.0} fps", self.fps)).color(theme::FG_2).monospace());
                 if let Some(engine) = &self.engine {
                     let missing = engine.graph.nodes.iter().filter(|n| n.unimplemented).count();
                     if missing > 0 {
@@ -686,9 +687,9 @@ impl App {
                 );
                 audio::status(ui);
                 ui.label(
-                    RichText::new("Tab add node · Q favorites · ? shortcuts")
+                    RichText::new(format!("{:.0} fps", self.fps))
                         .color(theme::FG_2)
-                        .small(),
+                        .font(egui::FontId::monospace(10.5)),
                 );
             });
         });
@@ -1152,6 +1153,19 @@ fn tool(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
     ui.add(b).on_hover_text(tip)
 }
 
+/// A secondary toolbar icon: tertiary until the pointer is on it.
+fn tool_quiet(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
+    let color = if pointer_over_next_tool(ui) {
+        theme::FG_1
+    } else {
+        theme::FG_2
+    };
+    let b = egui::Button::new(icon(glyph, *color))
+        .min_size(TOOL_SIZE)
+        .frame_when_inactive(false);
+    ui.add(b).on_hover_text(tip)
+}
+
 /// A toolbar on/off icon button: a gold icon on the selected fill while
 /// on.
 fn toggle(ui: &mut egui::Ui, on: &mut bool, glyph: &str, tip: &str) -> egui::Response {
@@ -1165,6 +1179,41 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool, glyph: &str, tip: &str) -> egui::Res
         *on = !*on;
     }
     r
+}
+
+/// A secondary on/off icon. `gold` keeps the gold icon while it is on;
+/// otherwise the icon stays tertiary until the pointer is on it, and the
+/// selected frame still shows while it is on.
+fn toggle_quiet(
+    ui: &mut egui::Ui,
+    on: &mut bool,
+    glyph: &str,
+    tip: &str,
+    gold: bool,
+) -> egui::Response {
+    let color = if *on && gold {
+        theme::GOLD_TEXT
+    } else if pointer_over_next_tool(ui) {
+        theme::FG_1
+    } else {
+        theme::FG_2
+    };
+    let b = egui::Button::new(icon(glyph, *color))
+        .selected(*on)
+        .min_size(TOOL_SIZE)
+        .frame_when_inactive(*on);
+    let r = ui.add(b).on_hover_text(tip);
+    if r.clicked() {
+        *on = !*on;
+    }
+    r
+}
+
+/// Whether the pointer is over the toolbar button about to be added.
+/// The button is at least [`TOOL_SIZE`]; its padding can make it wider.
+fn pointer_over_next_tool(ui: &egui::Ui) -> bool {
+    let rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(36.0, TOOL_SIZE.y));
+    ui.rect_contains_pointer(rect)
 }
 
 /// The divider between toolbar clusters: a short hairline.

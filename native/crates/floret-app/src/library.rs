@@ -694,6 +694,12 @@ impl Library {
             ui.add(egui::Slider::new(w, TILE_MIN..=TILE_MAX).show_value(false))
                 .on_hover_text(tip);
         });
+        ui.label(
+            RichText::new(format!("{}", w.round() as i32))
+                .small()
+                .monospace()
+                .color(theme::FG_2),
+        );
         if ui
             .add_enabled(*w < TILE_MAX, egui::Button::new(RichText::new("+").small()))
             .on_hover_text("Larger tiles")
@@ -1347,20 +1353,22 @@ fn tile(
     let (rect, resp) = ui.allocate_exact_size(tile_size(width), egui::Sense::click());
     let p = ui.painter();
     let swatch = egui::Rect::from_min_size(rect.min, vec2(rect.width(), rect.width() * 0.66));
+    // A card-coloured mat, so a black thumbnail still reads as a tile.
+    p.rect_filled(swatch, 5.0, *theme::BG_2);
+    let inner = swatch.shrink(6.0);
     match thumb {
         Some(id) => {
-            // Centre-crop the square-ish thumbnail into the swatch.
-            let a = swatch.height() / swatch.width();
+            // Centre-crop the square-ish thumbnail into the mat.
+            let a = inner.height() / inner.width().max(1.0);
             let uv = egui::Rect::from_min_max(
                 egui::pos2(0.0, 0.5 - a / 2.0),
                 egui::pos2(1.0, 0.5 + a / 2.0),
             );
-            p.with_clip_rect(swatch)
-                .image(id, swatch, uv, Color32::WHITE);
+            p.with_clip_rect(inner).image(id, inner, uv, Color32::WHITE);
         }
         None => {
             let accent = egui::ecolor::Hsva::new(hue_for(group) / 360.0, 0.18, 0.5, 1.0);
-            p.rect_filled(swatch, 5.0, Color32::from(accent).gamma_multiply(0.55));
+            p.rect_filled(inner, 4.0, Color32::from(accent).gamma_multiply(0.55));
         }
     }
     let stroke = if on {

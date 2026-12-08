@@ -4,9 +4,9 @@
 //! renderer, Inspector, Help, Library, Shader, Profiler, Presets and
 //! Subpatches. Dropping a dragged tab on a highlighted zone docks it;
 //! holding ⌥ Option / Alt while letting go floats it at the pointer. Each
-//! tab has a faint × at its right end. A closed panel comes back from
-//! View → Panels or the tab bar's `+` menu; the layout is saved to the app
-//! data dir.
+//! tab shows its × while the pointer is on that tab. A closed panel comes
+//! back from View → Panels or the tab bar's `+` menu; the layout is saved
+//! to the app data dir.
 
 use crate::canvas::{self, View};
 use crate::library::{self, Library};
@@ -84,16 +84,16 @@ pub fn title(tab: &Tab) -> &'static str {
     }
 }
 
-/// A tab's title: small spaced-out monospace capitals. Its colour is left
-/// to the dock style (active / inactive), so it isn't set here.
+/// A tab's title, in the proportional face. Its colour is left to the dock
+/// style (active / inactive), so it isn't set here.
 fn tab_label(text: &str) -> egui::WidgetText {
     let mut job = egui::text::LayoutJob::default();
     job.append(
-        &text.to_uppercase(),
+        text,
         0.0,
         egui::TextFormat {
-            font_id: egui::FontId::monospace(10.5),
-            extra_letter_spacing: 0.8,
+            font_id: egui::FontId::proportional(12.0),
+            extra_letter_spacing: 0.0,
             color: egui::Color32::PLACEHOLDER,
             valign: egui::Align::Center,
             ..Default::default()
@@ -654,11 +654,6 @@ impl Workspace {
         if let (Some((_, from)), Some(p), true) = (&self.dragging, pointer, alt && moving) {
             paint_float_preview(&ctx, float_target(&self.dock, *from, &windows, p));
         }
-        let active: Vec<Tab> = self
-            .dock
-            .iter_leaves()
-            .filter_map(|(_, l)| l.tabs().get(l.active.0).cloned())
-            .collect();
         let mut viewer = Viewer {
             shell,
             help: &mut self.help,
@@ -684,7 +679,6 @@ impl Workspace {
             // floating window when a tab is let go away from the drop
             // targets (⌥ floats it instead).
             dock_only: dragging && pointer.is_some_and(|p| dock_rect.contains(p)) && !over_window,
-            active,
             under_controls: under_window_controls(&self.dock),
             canvas_shown: false,
             detach: None,
@@ -961,24 +955,24 @@ fn close_x_rect(button: Rect) -> Rect {
     Rect::from_center_size(button.center(), Vec2::splat(9.0))
 }
 
-/// The tab × is faint (the dock style); it brightens while its tab is
-/// hovered or active, painted over egui_dock's own. Over the × itself
-/// egui_dock draws it at full strength.
-fn brighten_close(r: &egui::Response, active: bool) {
+/// The tab × is invisible until the pointer is on the tab, then it is
+/// primary text, painted over egui_dock's transparent one. Over the ×
+/// itself egui_dock draws it at full strength.
+fn brighten_close(r: &egui::Response) {
     let ctx = &r.ctx;
     if ctx.dragged_id().is_some() {
         return;
     }
     let button = close_button_rect(r.rect);
     let on_x = ctx.pointer_hover_pos().is_some_and(|p| button.contains(p));
-    if on_x || !(active || r.contains_pointer()) {
+    if on_x || !r.contains_pointer() {
         return;
     }
     let x = close_x_rect(button);
     let painter = ctx
         .layer_painter(r.layer_id)
         .with_clip_rect(r.interact_rect);
-    let stroke = egui::Stroke::new(1.0, *theme::FG_2);
+    let stroke = egui::Stroke::new(1.0, *theme::FG_0);
     painter.line_segment([x.left_top(), x.right_bottom()], stroke);
     painter.line_segment([x.right_top(), x.left_bottom()], stroke);
 }
@@ -1231,9 +1225,9 @@ fn style(base: &egui::Style, floating: bool) -> egui_dock::Style {
     s.tab_bar.bg_fill = *theme::BG_1;
     s.tab_bar.hline_color = *theme::BORDER;
     s.tab_bar.height = TAB_BAR_HEIGHT;
-    // Tabs share the bar's width; when they don't fit they keep their
+    // Tabs take their natural width. When they don't fit they keep their
     // full titles and the bar scrolls (wheel over it, or its scroll bar).
-    s.tab_bar.fill_tab_bar = true;
+    s.tab_bar.fill_tab_bar = false;
     s.tab_bar.show_scroll_bar_on_overflow = true;
     // Wide canvas-coloured gutters, so the panels read as separate cards.
     s.separator.width = 3.0;
@@ -1255,9 +1249,9 @@ fn style(base: &egui::Style, floating: bool) -> egui_dock::Style {
     s.tab.inactive.text_color = *theme::FG_2;
     s.tab.hovered.text_color = *theme::FG_1;
     s.tab.hline_below_active_tab_name = false;
-    // The tab ×: faint (see `brighten_close`), full strength under the
-    // pointer.
-    s.buttons.close_tab_color = *theme::FG_3;
+    // The tab × stays invisible until the pointer is on the tab
+    // (`brighten_close`), and is primary text when the pointer is on it.
+    s.buttons.close_tab_color = egui::Color32::TRANSPARENT;
     s.buttons.close_tab_active_color = *theme::FG_0;
     s.buttons.close_tab_bg_fill = *theme::BG_3;
     // Dragging a tab lights up the whole region it would land in (a half
@@ -1312,8 +1306,6 @@ struct Viewer<'s, 'a> {
     reveal: Option<Tab>,
     /// A tab is being dragged over the docked panels: it can only dock.
     dock_only: bool,
-    /// The tab each pane shows.
-    active: Vec<Tab>,
     /// See [`under_window_controls`].
     under_controls: Vec<Tab>,
     /// The Canvas was drawn.
@@ -1376,7 +1368,7 @@ impl TabViewer for Viewer<'_, '_> {
             }
             return;
         }
-        brighten_close(response, self.active.contains(tab));
+        brighten_close(response);
     }
 
     /// Tabs float from their menu or with ⌥ held as they're let go; while
@@ -1589,8 +1581,12 @@ fn inspector(ui: &mut egui::Ui, sh: &mut Shell) {
                         crate::editor::values::layer_label(p, false).unwrap_or(&p.name)
                     });
                     ui.label(RichText::new(name).color(theme::FG_1));
-                    let text = format!("{:?}", v.iter().take(8).collect::<Vec<_>>());
-                    ui.label(RichText::new(text).monospace().size(11.0));
+                    ui.label(
+                        RichText::new(crate::editor::values::tooltip(v))
+                            .color(theme::FG_1)
+                            .monospace()
+                            .size(11.0),
+                    );
                 });
             }
         }

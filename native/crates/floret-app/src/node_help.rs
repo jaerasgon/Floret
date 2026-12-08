@@ -369,15 +369,20 @@ fn show_doc(ui: &mut egui::Ui, d: &Doc) {
     );
     if let Some(desc) = &d.description {
         ui.add_space(4.0);
-        ui.label(RichText::new(desc).color(theme::FG_1));
+        ui.add(egui::Label::new(RichText::new(desc).color(theme::FG_1)).wrap());
     }
     if let Some(l) = &d.legacy {
         ui.add_space(2.0);
         ui.label(RichText::new(l).color(theme::FG_2).small().italics());
     }
     if let Some(n) = &d.notes {
-        ui.add_space(2.0);
-        ui.label(RichText::new(n).color(theme::FG_2).small());
+        ui.add_space(4.0);
+        egui::CollapsingHeader::new(RichText::new("Full note").color(theme::FG_2).small())
+            .id_salt(("floret-help-note", d.ty.as_str()))
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(n).color(theme::FG_2).small()).wrap());
+            });
     }
     section(
         ui,

@@ -2085,11 +2085,6 @@ pub fn show(
         .iter()
         .map(|id| (id.clone(), view.appeared.get(id).copied().unwrap_or(now_t)))
         .collect();
-    let breathe = if view.reduce_motion {
-        0.0
-    } else {
-        anim::breathe(now_t)
-    };
     for id in &order {
         let b = &boxes[id.as_str()];
         let settle = if view.reduce_motion {
@@ -2124,7 +2119,6 @@ pub fn show(
             b,
             &draw::NodeState {
                 selected: view.is_selected(id),
-                breathe,
                 subtitle,
                 editing: editing_field.as_ref().filter(|f| &f.node == id),
                 body: custom::BodyState {

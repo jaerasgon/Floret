@@ -233,13 +233,14 @@ fn card(ui: &mut egui::Ui, thumbs: &Thumbnails, s: &Sample, width: f32) -> bool 
     );
     let img_area =
         egui::Rect::from_min_size(rect.min + vec2(6.0, 6.0), vec2(width - 12.0, thumb_h - 6.0));
-    p.rect_filled(img_area, 5, BG_0);
+    // The same mat as a Library tile: card colour, thumbnail inset.
+    p.rect_filled(img_area, 5, BG_2.get());
+    let fitted = img_area.shrink(6.0);
     match thumbs.get(s.id) {
         Some(tex) => {
             let [w, h] = tex.size();
-            let scale = (img_area.width() / w as f32).min(img_area.height() / h as f32);
-            let r =
-                egui::Rect::from_center_size(img_area.center(), vec2(w as f32, h as f32) * scale);
+            let scale = (fitted.width() / w as f32).min(fitted.height() / h as f32);
+            let r = egui::Rect::from_center_size(fitted.center(), vec2(w as f32, h as f32) * scale);
             p.image(
                 tex.id(),
                 r,
@@ -250,7 +251,7 @@ fn card(ui: &mut egui::Ui, thumbs: &Thumbnails, s: &Sample, width: f32) -> bool 
         None => {
             let text = if thumbs.pending(s.id) { "…" } else { "✿" };
             p.text(
-                img_area.center(),
+                fitted.center(),
                 egui::Align2::CENTER_CENTER,
                 text,
                 egui::FontId::proportional(18.0),

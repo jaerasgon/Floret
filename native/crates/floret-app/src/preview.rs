@@ -572,9 +572,10 @@ impl PreviewPanel {
         self.output_window(ui.ctx(), rs, engine, outputs);
     }
 
-    /// One row: size / stats, then Focus, Output and Export. The transport
-    /// (pause / step / restart) is in the app toolbar: it drives the whole
-    /// patch, not one view.
+    /// One row: Focus, Detach, Output and Export. Size and timing sit on
+    /// the picture while the pointer is over it. The transport (pause /
+    /// step / restart) is in the app toolbar: it drives the whole patch,
+    /// not one view.
     fn header(
         &mut self,
         ui: &mut egui::Ui,
@@ -661,20 +662,6 @@ impl PreviewPanel {
                 {
                     self.focus = Some(id.clone());
                 }
-                let mut info = vec![format!("{}×{}", size.0, size.1)];
-                if let Some(p) = &self.views[&id].gpu {
-                    let s = p.stats;
-                    let shapes = s.sdf_instances + s.poly_fills + s.text_quads + s.image_quads;
-                    info.push(format!("{shapes} shapes"));
-                    info.push(format!("{:.1}ms", p.encode_ms));
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    // Chips that don't fit are cut off at the buttons.
-                    ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                    for text in info {
-                        chip(ui, &text);
-                    }
-                });
             });
         });
     }
@@ -792,8 +779,20 @@ impl PreviewPanel {
                 egui::StrokeKind::Inside,
             );
         }
+        let over = ui.rect_contains_pointer(area);
+        if over && !bare {
+            let line = readout(canvas, self.views.get(id).and_then(|v| v.gpu.as_ref()));
+            let clip = Rect::from_min_max(area.min, pos2(area.right() - 46.0, area.bottom()));
+            painter.with_clip_rect(clip).text(
+                area.left_top() + vec2(10.0, 8.0),
+                egui::Align2::LEFT_TOP,
+                line,
+                egui::FontId::proportional(11.5),
+                *theme::FG_2,
+            );
+        }
         let view = self.views.get_mut(id).expect("synced");
-        controls(ui, area, &mut view.cam, canvas, ppp, texel);
+        controls(ui, area, &mut view.cam, canvas, ppp, texel, over);
     }
 
     /// The fullscreen output window, while one is open (call once a
@@ -896,13 +895,26 @@ fn controls(
     size: (u32, u32),
     ppp: f32,
     texel: f32,
+    hovered: bool,
 ) {
+    // The stack appears with the pointer. A locked view keeps its lock
+    // after the pointer leaves, in the same place, so a pan that will not
+    // move has a visible cause.
+    if !hovered && !cam.locked {
+        return;
+    }
+    let first = if hovered { 0 } else { 4 };
+    let count = 5 - first;
     let w = 30.0;
+    let stride = 22.0;
     let mut stack = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(Rect::from_min_size(
-                pos2(area.right() - w - 8.0, area.top() + 8.0),
-                vec2(w, 5.0 * 22.0),
+                pos2(
+                    area.right() - w - 8.0,
+                    area.top() + 8.0 + first as f32 * stride,
+                ),
+                vec2(w, count as f32 * stride),
             ))
             .layout(Layout::top_down(Align::Center)),
     );
@@ -927,7 +939,7 @@ fn controls(
             },
         ),
     ];
-    for (i, (label, tip)) in items.iter().enumerate() {
+    for (i, (label, tip)) in items.iter().enumerate().skip(first) {
         let on = (i == 4 && cam.locked) || (i == 3 && (texel - 1.0).abs() < 0.01);
         let color = if on { theme::GOLD_TEXT } else { theme::FG_1 };
         let text = if i == 3 {
@@ -954,7 +966,7 @@ fn controls(
             }
         }
     }
-    if (cam.zoom - 1.0).abs() > 1e-3 || cam.pan != Vec2::ZERO {
+    if hovered && ((cam.zoom - 1.0).abs() > 1e-3 || cam.pan != Vec2::ZERO) {
         ui.painter().text(
             area.left_bottom() + vec2(8.0, -6.0),
             egui::Align2::LEFT_BOTTOM,
@@ -976,22 +988,16 @@ fn quiet_button<'a>(glyph: &'a str, label: &'a str, on: bool) -> egui::Button<'a
     .frame_when_inactive(false)
 }
 
-/// A small monospace readout in a hairline box.
-fn chip(ui: &mut egui::Ui, text: &str) {
-    egui::Frame::new()
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(5, 1))
-        .show(ui, |ui| {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(text)
-                        .color(theme::FG_2)
-                        .font(egui::FontId::monospace(10.5)),
-                )
-                .extend(),
-            );
-        });
+/// Size, shape count and encode time, as one line.
+fn readout(size: (u32, u32), gpu: Option<&Preview>) -> String {
+    let mut parts = vec![format!("{}×{}", size.0, size.1)];
+    if let Some(p) = gpu {
+        let s = p.stats;
+        let shapes = s.sdf_instances + s.poly_fills + s.text_quads + s.image_quads;
+        parts.push(format!("{shapes} shapes"));
+        parts.push(format!("{:.1} ms", p.encode_ms));
+    }
+    parts.join(" · ")
 }
 
 /// `PreviewOverlay`: what to say when there's nothing to show.

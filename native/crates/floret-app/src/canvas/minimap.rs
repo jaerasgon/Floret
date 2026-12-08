@@ -1,15 +1,14 @@
-//! The overview map in the canvas corner (React Flow's `<MiniMap pannable
-//! zoomable>` as `Canvas.tsx` configures it): every visible node as a
-//! small block in its category colour, the area outside the view masked,
-//! drag to pan and scroll to zoom.
+//! The overview map in the canvas corner: every visible node as a small
+//! block in its category colour, the area outside the view masked, drag to
+//! pan and scroll to zoom.
 
 use super::geom::{Look, NodeBox};
 use crate::theme::{self, BG_1, BORDER};
 use eframe::egui::{self, pos2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use indexmap::IndexMap;
 
-/// `.react-flow__minimap` default size and its panel margin.
-const SIZE: Vec2 = Vec2::new(200.0, 150.0);
+/// The map's size and its margin from the canvas corner.
+const SIZE: Vec2 = Vec2::new(160.0, 112.0);
 const MARGIN: f32 = 15.0;
 /// React Flow's `offsetScale`.
 const OFFSET: f32 = 5.0;
@@ -119,7 +118,7 @@ impl MiniMap {
         let map_of = |r: Rect| Rect::from_min_max(to_map(r.min), to_map(r.max));
 
         let p = painter.with_clip_rect(map);
-        p.rect_filled(map, 4.0, BG_1.gamma_multiply(0.92));
+        p.rect_filled(map, 6.0, *BG_1);
         for b in &world.blocks {
             let r = map_of(b.rect);
             p.rect(
@@ -149,7 +148,7 @@ impl MiniMap {
             Stroke::new(1.0, theme::FG_2.gamma_multiply(0.7)),
             StrokeKind::Inside,
         );
-        painter.rect_stroke(map, 4.0, Stroke::new(1.0, *BORDER), StrokeKind::Inside);
+        painter.rect_stroke(map, 6.0, Stroke::new(1.0, *BORDER), StrokeKind::Inside);
 
         if resp.dragged() {
             return Some((drag_pan(pan, resp.drag_delta(), vb, map), zoom));

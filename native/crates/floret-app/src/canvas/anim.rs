@@ -103,19 +103,6 @@ pub fn appear(age: f64) -> Option<(f32, f32, f32)> {
     Some((e.clamp(0.0, 1.0), 5.0 * (1.0 - e), 0.985 + 0.015 * e))
 }
 
-/// The selected node's slow gold breath (`node-breathe`, 3.6 s): 0 at
-/// rest, 1 at the peak.
-pub fn breathe(time: f64) -> f32 {
-    let phase = (time / 3.6).fract();
-    // ease-std in and out of the 50% keyframe.
-    let half = if phase < 0.5 {
-        phase * 2.0
-    } else {
-        (1.0 - phase) * 2.0
-    };
-    cubic_bezier(0.4, 0.0, 0.2, 1.0, half) as f32
-}
-
 /// Translation for scaling by `s` around `centre`, then moving down `dy`
 /// (screen units): `p' = s·p + t`.
 pub fn settle_offset(centre: eframe::egui::Pos2, s: f32, dy: f32) -> Vec2 {
@@ -178,7 +165,6 @@ mod tests {
         assert!(appear(APPEAR_SECS).is_none());
         let (o, _, _) = appear(APPEAR_SECS * 0.6).unwrap();
         assert!(o > 0.9);
-        assert!(breathe(0.0) < 1e-3 && (breathe(1.8) - 1.0).abs() < 1e-3);
         let t = settle_offset(eframe::egui::pos2(100.0, 0.0), 0.5, 2.0);
         assert_eq!(t, vec2(50.0, 2.0));
     }

@@ -365,8 +365,6 @@ pub fn frame(p: &Painter, b: &NodeBox, st: &FrameState, z: f32) {
 
 pub struct NodeState<'a> {
     pub selected: bool,
-    /// The selected glow's slow breath, 0–1 (0 with reduced motion).
-    pub breathe: f32,
     pub subtitle: Option<&'a str>,
     /// The field being typed into (drawn by the text editor instead).
     pub editing: Option<&'a Field>,
@@ -426,17 +424,6 @@ fn node_card(p: &Painter, b: &NodeBox, st: &NodeState, z: f32) {
     } else {
         theme::category_color(&b.group)
     };
-    if st.selected {
-        // Soft gold glow (the web app's --glow-gold) that slowly breathes
-        // (`node-breathe`) around the crisp gold border.
-        let glow = egui::Shadow {
-            offset: [0, 0],
-            blur: (14.0 + 6.0 * st.breathe) as u8,
-            spread: 0,
-            color: GOLD.gamma_multiply(0.12 + 0.06 * st.breathe),
-        };
-        p.add(glow.as_shape(b.rect, r));
-    }
     let border = if st.selected {
         Stroke::new(1.5, *GOLD)
     } else if b.warning.is_some() {

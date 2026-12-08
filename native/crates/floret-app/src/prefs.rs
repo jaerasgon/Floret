@@ -62,12 +62,10 @@ pub struct Prefs {
     /// doesn't expose; here it's a preference. Stops camera moves, node
     /// entrances, the selection breath and ambient drift.
     pub reduce_motion: bool,
-    /// The Nodes panel (node palette) is open. It's a dock tab now; this
-    /// mirrors the dock (the checkbox below opens or closes the tab) and
-    /// gives a layout from before the canvas was a tab its Nodes column.
-    /// Hidden by default (a new key, so earlier default-on settings don't
-    /// carry over); Tab / double-click search adds nodes.
-    #[serde(rename = "nodesPanelVisible")]
+    /// The Nodes panel (node palette) starts open. Closing it is remembered.
+    /// `nodesPanelOpen` is a new key: the older `nodesPanelVisible` stayed
+    /// false, so a saved file from then would keep hiding the panel.
+    #[serde(rename = "nodesPanelOpen")]
     pub palette_visible: bool,
     pub default_render_width: u32,
     pub default_render_height: u32,
@@ -93,7 +91,7 @@ impl Default for Prefs {
             show_minimap: true,
             ambient_motion: true,
             reduce_motion: false,
-            palette_visible: false,
+            palette_visible: true,
             default_render_width: 1080,
             default_render_height: 1920,
             startup_patch: Startup::Last,
@@ -540,6 +538,7 @@ mod tests {
         assert_eq!(p.ui_scale, 2.0);
         assert!(p.autosave_enabled);
         assert!(p.show_grid && p.show_minimap && p.ambient_motion && !p.reduce_motion);
+        assert!(p.palette_visible);
         assert_eq!(p.grid_size, 24);
         let mut q = p.clone();
         q.startup_patch = Startup::Blank;

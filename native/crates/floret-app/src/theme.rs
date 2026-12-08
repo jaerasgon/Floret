@@ -229,6 +229,15 @@ pub fn icon(glyph: &str, size: f32, color: impl Into<Color32>) -> egui::RichText
         .color(color)
 }
 
+/// A panel search field, a few pixels taller than a default single line,
+/// with the text centred in the box.
+pub fn search_field(text: &mut String) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .margin(egui::Margin::symmetric(6, 4))
+        .vertical_align(egui::Align::Center)
+        .min_size(egui::vec2(0.0, 28.0))
+}
+
 /// The Phosphor icon font at `size`, for painting an icon directly.
 pub fn icon_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(ICONS.into()))

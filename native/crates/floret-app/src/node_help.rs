@@ -271,7 +271,7 @@ impl HelpPanel {
         }
         ui.horizontal(|ui| {
             let resp = ui.add(
-                egui::TextEdit::singleline(&mut self.query)
+                theme::search_field(&mut self.query)
                     .hint_text("Search nodes…")
                     .desired_width(ui.available_width() - 60.0),
             );

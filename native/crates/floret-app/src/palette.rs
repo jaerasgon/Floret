@@ -68,7 +68,7 @@ pub fn show(ui: &mut egui::Ui, query: &mut String, view: &mut View, patch: &mut 
     let cat = Catalogue::builtin();
     ui.add_space(6.0);
     ui.add(
-        egui::TextEdit::singleline(query)
+        crate::theme::search_field(query)
             .hint_text("Search nodes…")
             .desired_width(f32::INFINITY),
     );

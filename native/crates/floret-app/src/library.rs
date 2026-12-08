@@ -556,7 +556,7 @@ impl Library {
             self.thumbs.update(ui.ctx(), rs);
         }
         ui.add(
-            egui::TextEdit::singleline(&mut self.query)
+            theme::search_field(&mut self.query)
                 .hint_text("Search all libraries…")
                 .desired_width(f32::INFINITY),
         );

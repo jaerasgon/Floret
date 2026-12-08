@@ -425,6 +425,64 @@ fn layout_path() -> Option<PathBuf> {
     crate::editor::favorites::config_dir().map(|d| d.join("dock.json"))
 }
 
+fn layouts_path() -> Option<PathBuf> {
+    crate::editor::favorites::config_dir().map(|d| d.join("layouts.json"))
+}
+
+/// One named arrangement. `dock` is the same JSON [`layout_json`] writes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct SavedLayout {
+    name: String,
+    dock: String,
+}
+
+/// The layouts the toolbar menu lists. `current` is the one being edited;
+/// saving the window updates that entry.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct LayoutBook {
+    current: String,
+    layouts: Vec<SavedLayout>,
+}
+
+impl Default for LayoutBook {
+    fn default() -> Self {
+        Self {
+            current: "Default".into(),
+            layouts: Vec::new(),
+        }
+    }
+}
+
+impl LayoutBook {
+    fn load() -> Self {
+        layouts_path()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .filter(|b: &LayoutBook| !b.current.is_empty())
+            .unwrap_or_default()
+    }
+
+    fn write(&self) {
+        if let (Some(path), Ok(text)) = (layouts_path(), serde_json::to_string(self)) {
+            let _ = crate::files::write_atomic(&path, &text);
+        }
+    }
+
+    fn upsert_current(&mut self, dock: &str) {
+        if self.current.is_empty() {
+            self.current = "Default".into();
+        }
+        if let Some(l) = self.layouts.iter_mut().find(|l| l.name == self.current) {
+            l.dock = dock.to_owned();
+        } else {
+            self.layouts.push(SavedLayout {
+                name: self.current.clone(),
+                dock: dock.to_owned(),
+            });
+        }
+    }
+}
+
 /// What the app should do after the dock ran.
 pub enum ShellAction {
     LoadSample(usize),
@@ -460,6 +518,9 @@ pub struct Workspace {
     query: String,
     /// The layout as last saved.
     saved: String,
+    /// Named workspace layouts. The live arrangement is still `dock.json`;
+    /// this is the list the toolbar menu switches between.
+    book: LayoutBook,
     /// Selected node last frame (a newly selected shader node brings the
     /// Shader tab forward).
     last_selected: Option<String>,
@@ -487,7 +548,13 @@ impl Workspace {
         let saved = layout_path()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_default();
-        Workspace::with_dock(parse_layout(&saved, nodes), saved)
+        let mut dock = parse_layout(&saved, nodes);
+        // A layout saved while the Nodes panel defaulted to closed still
+        // opens with it when the preference says it should be showing.
+        if nodes && dock.find_tab(&Tab::Nodes).is_none() {
+            place(&mut dock, Tab::Nodes);
+        }
+        Workspace::with_dock(dock, saved)
     }
 
     fn with_dock(dock: DockState<Tab>, saved: String) -> Workspace {
@@ -498,6 +565,7 @@ impl Workspace {
             presets: PresetsPanel::default(),
             query: String::new(),
             saved,
+            book: LayoutBook::load(),
             last_selected: None,
             dragging: None,
             profiling: false,
@@ -870,18 +938,111 @@ impl Workspace {
         if ctx.input(|i| i.pointer.any_down()) {
             return;
         }
-        let mut dock = self.dock.clone();
-        remember_windows(&mut dock, &window_rects(&self.dock, ctx));
-        let Some(json) = layout_json(&dock) else {
+        let Some(json) = self.capture(ctx) else {
             return;
         };
         if json == self.saved {
             return;
         }
+        self.write_layout(ctx);
+    }
+
+    /// The names in the layout menu, and which one is current.
+    pub fn layout_choices(&self) -> (String, Vec<String>) {
+        let current = if self.book.current.is_empty() {
+            "Default".to_owned()
+        } else {
+            self.book.current.clone()
+        };
+        let mut names: Vec<String> = self.book.layouts.iter().map(|l| l.name.clone()).collect();
+        if !names.iter().any(|n| n == &current) {
+            names.insert(0, current.clone());
+        }
+        (current, names)
+    }
+
+    /// Save the current arrangement under `name` and switch to it.
+    pub fn create_layout(&mut self, name: &str, ctx: &egui::Context) -> Result<(), &'static str> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Type a name");
+        }
+        if name.chars().count() > 48 {
+            return Err("Use a shorter name");
+        }
+        if name == self.book.current || self.book.layouts.iter().any(|l| l.name == name) {
+            return Err("That name is in use");
+        }
+        let Some(json) = self.capture(ctx) else {
+            return Err("Couldn't save this layout");
+        };
+        // Keep the layout being left, so it can be switched back to. The
+        // first time, that is the arrangement at the moment of creating.
+        if !self
+            .book
+            .layouts
+            .iter()
+            .any(|l| l.name == self.book.current)
+        {
+            self.book.upsert_current(&json);
+        }
+        self.book.layouts.push(SavedLayout {
+            name: name.to_owned(),
+            dock: json,
+        });
+        self.book.current = name.to_owned();
+        self.saved.clear();
+        self.write_layout(ctx);
+        Ok(())
+    }
+
+    /// Show a saved layout. The one being left keeps its arrangement.
+    pub fn switch_layout(&mut self, name: &str, ctx: &egui::Context) {
+        if name == self.book.current {
+            return;
+        }
+        let Some(dock) = self
+            .book
+            .layouts
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.dock.clone())
+        else {
+            return;
+        };
+        if let Some(json) = self.capture(ctx) {
+            self.book.upsert_current(&json);
+        }
+        let nodes = self.dock.find_tab(&Tab::Nodes).is_some();
+        self.dock = named(parse_layout(&dock, nodes));
+        self.book.current = name.to_owned();
+        self.saved.clear();
+        self.write_layout(ctx);
+    }
+
+    /// The dock, with floating windows recorded where they are.
+    fn capture(&self, ctx: &egui::Context) -> Option<String> {
+        let mut dock = self.dock.clone();
+        remember_windows(&mut dock, &window_rects(&self.dock, ctx));
+        layout_json(&dock)
+    }
+
+    /// Write the live layout and the current named copy.
+    pub fn save_now(&mut self, ctx: &egui::Context) {
+        self.saved.clear();
+        self.write_layout(ctx);
+    }
+
+    fn write_layout(&mut self, ctx: &egui::Context) {
+        let Some(json) = self.capture(ctx) else {
+            return;
+        };
         if let Some(path) = layout_path() {
             // Best effort: a read-only config dir just loses the layout.
             let _ = crate::files::write_atomic(&path, &json);
         }
+        self.book.upsert_current(&json);
+        self.book.write();
         self.saved = json;
     }
 }
@@ -1216,7 +1377,7 @@ pub fn layout_json(dock: &DockState<Tab>) -> Option<String> {
     serde_json::to_string(&serde_json::json!({ "layout": LAYOUT_VERSION, "dock": v })).ok()
 }
 
-const TAB_BAR_HEIGHT: f32 = 26.0;
+const TAB_BAR_HEIGHT: f32 = 22.0;
 
 /// Floret's theme on the dock. While a tab is dragged with ⌥ (`floating`)
 /// the dock's drop highlights are hidden: the float card shows instead.
@@ -1225,6 +1386,9 @@ fn style(base: &egui::Style, floating: bool) -> egui_dock::Style {
     s.tab_bar.bg_fill = *theme::BG_1;
     s.tab_bar.hline_color = *theme::BORDER;
     s.tab_bar.height = TAB_BAR_HEIGHT;
+    // Square tabs. The bar's own top radius and each tab's radius come
+    // from egui's 6 px corners, which made the headers read as pills.
+    s.tab_bar.corner_radius = egui::CornerRadius::ZERO;
     // Tabs take their natural width. When they don't fit they keep their
     // full titles and the bar scrolls (wheel over it, or its scroll bar).
     s.tab_bar.fill_tab_bar = false;
@@ -1249,6 +1413,18 @@ fn style(base: &egui::Style, floating: bool) -> egui_dock::Style {
     s.tab.inactive.text_color = *theme::FG_2;
     s.tab.hovered.text_color = *theme::FG_1;
     s.tab.hline_below_active_tab_name = false;
+    for tab in [
+        &mut s.tab.active,
+        &mut s.tab.inactive,
+        &mut s.tab.focused,
+        &mut s.tab.hovered,
+        &mut s.tab.active_with_kb_focus,
+        &mut s.tab.inactive_with_kb_focus,
+        &mut s.tab.focused_with_kb_focus,
+    ] {
+        tab.corner_radius = egui::CornerRadius::ZERO;
+        tab.outline_color = egui::Color32::TRANSPARENT;
+    }
     // The tab × stays invisible until the pointer is on the tab
     // (`brighten_close`), and is primary text when the pointer is on it.
     s.buttons.close_tab_color = egui::Color32::TRANSPARENT;
@@ -2156,6 +2332,33 @@ mod tests {
         assert_eq!(tabs(&back), tabs(&d));
     }
 
+    #[test]
+    fn named_layouts_keep_their_own_arrangement() {
+        let cfg = crate::test_env::config_dir("layouts");
+        let ctx = egui::Context::default();
+        let mut w = Workspace::load(true);
+        assert!(w.dock.find_tab(&Tab::Library).is_some());
+        w.save_now(&ctx);
+        w.toggle_panel(Tab::Library);
+        w.create_layout("No library", &ctx).unwrap();
+        assert_eq!(w.layout_choices().0, "No library");
+        assert!(w.dock.find_tab(&Tab::Library).is_none());
+        // Default kept the arrangement from before this edit.
+        w.switch_layout("Default", &ctx);
+        assert!(w.dock.find_tab(&Tab::Library).is_some());
+        w.switch_layout("No library", &ctx);
+        assert!(w.dock.find_tab(&Tab::Library).is_none());
+        // Reset changes the current layout only.
+        w.reset();
+        w.save_now(&ctx);
+        assert!(w.dock.find_tab(&Tab::Library).is_some());
+        w.switch_layout("Default", &ctx);
+        assert!(w.dock.find_tab(&Tab::Library).is_some());
+        assert!(cfg.file("layouts.json").is_file());
+        assert!(w.create_layout("Default", &ctx).is_err());
+        assert!(w.create_layout("  ", &ctx).is_err());
+    }
+
     /// The layout the user arranged is in `dock.json` (written by the
     /// workspace's own save) and is what the next launch opens with: the
     /// panels they closed stay closed, a floated panel is where they left it.
@@ -2186,6 +2389,15 @@ mod tests {
         assert!(next.dock.find_tab(&Tab::Profiler).is_none());
         assert_eq!(layout_json(&next.dock), layout_json(&w.dock));
         assert!(!cfg.file("dock.json.tmp").exists());
+        // A saved layout without the Nodes column gains it when the
+        // preference says the panel should be open.
+        std::fs::write(
+            cfg.file("dock.json"),
+            layout_json(&default_dock(false)).unwrap(),
+        )
+        .unwrap();
+        assert!(Workspace::load(true).dock.find_tab(&Tab::Nodes).is_some());
+        assert!(Workspace::load(false).dock.find_tab(&Tab::Nodes).is_none());
         // A damaged file opens the default layout, not a broken one.
         for bad in ["", "{", "{\"layout\":2,\"dock\":{}}", "[1]"] {
             std::fs::write(cfg.file("dock.json"), bad).unwrap();

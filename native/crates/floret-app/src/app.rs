@@ -74,6 +74,10 @@ pub struct App {
     crash: crash::Guard,
     shader_panel: shader_panel::ShaderPanel,
     workspace: workspace::Workspace,
+    /// The name typed in the layout menu.
+    layout_name: String,
+    /// Why Create was refused, shown in the layout menu.
+    layout_error: Option<&'static str>,
     // ── Shell
     prefs: Prefs,
     prefs_window: PrefsWindow,
@@ -152,6 +156,8 @@ impl App {
             // A layout from before the canvas was a tab opens with the
             // Nodes column if the Nodes panel was showing.
             workspace: workspace::Workspace::load(prefs.palette_visible),
+            layout_name: String::new(),
+            layout_error: None,
             prefs,
             prefs_window: PrefsWindow::default(),
             welcome: welcome::Welcome::default(),
@@ -508,22 +514,20 @@ impl App {
                 });
                 cluster_gap(ui);
             }
-            // Document.
-            let (logo, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            // The document name lives in the window title, so a long or
+            // short name doesn't slide the tools.
+            let (logo, logo_resp) =
+                ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
             theme::paint_logo(ui.painter(), logo.center(), 16.0, *theme::GOLD);
-            let dirty = self.dirty();
-            let name = RichText::new(&self.doc.name)
-                .color(theme::FG_0)
-                .font(theme::medium(12.5));
-            let hover = match &self.doc.origin {
+            let mut hover = match &self.doc.origin {
                 Origin::File(p) => p.display().to_string(),
                 Origin::Sample(_) => "Built-in sample — Save As to keep your changes".into(),
                 Origin::Untitled => "Not saved yet".into(),
             };
-            ui.label(name).on_hover_text(hover);
-            if dirty {
-                dot(ui, *theme::FG_2).on_hover_text("Unsaved changes");
+            if self.dirty() {
+                hover.push_str("\nUnsaved changes");
             }
+            logo_resp.on_hover_text(hover);
             cluster_gap(ui);
             // View. These stay, drawn quieter until the pointer is on them.
             let mut nodes = self.workspace.is_open(&workspace::Tab::Nodes);
@@ -610,6 +614,7 @@ impl App {
                 if tool(ui, icons::GEAR_SIX, &shortcut_hint(&Command::Preferences)).clicked() {
                     self.prefs_window.open = true;
                 }
+                self.layout_menu(ui);
                 toggle(
                     ui,
                     &mut self.shortcuts_overlay,
@@ -625,6 +630,60 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Workspace layouts: switch, create, or put the panels back.
+    fn layout_menu(&mut self, ui: &mut egui::Ui) {
+        let button = egui::Button::new(RichText::new("Layout").color(theme::FG_1).size(12.5))
+            .min_size(TOOL_SIZE)
+            .frame_when_inactive(false);
+        let stay = egui::containers::menu::MenuConfig::new()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        egui::containers::menu::MenuButton::from_button(button)
+            .config(stay)
+            .ui(ui, |ui| {
+                ui.set_min_width(220.0);
+                let (current, names) = self.workspace.layout_choices();
+                for name in &names {
+                    if ui.selectable_label(name == &current, name).clicked() {
+                        self.workspace.switch_layout(name, ui.ctx());
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                ui.label(RichText::new("New layout").color(theme::FG_2).small());
+                ui.horizontal(|ui| {
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut self.layout_name)
+                            .hint_text("Name")
+                            .desired_width(140.0)
+                            .vertical_align(egui::Align::Center),
+                    );
+                    let create = ui.button("Create").clicked()
+                        || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    if create {
+                        match self.workspace.create_layout(&self.layout_name, ui.ctx()) {
+                            Ok(()) => {
+                                self.layout_name.clear();
+                                self.layout_error = None;
+                                ui.close();
+                            }
+                            Err(e) => self.layout_error = Some(e),
+                        }
+                    }
+                });
+                if let Some(e) = self.layout_error {
+                    ui.label(RichText::new(e).color(theme::DANGER).small());
+                }
+                ui.separator();
+                if ui.button("Reset layout").clicked() {
+                    self.workspace.reset();
+                    self.workspace.save_now(ui.ctx());
+                    ui.close();
+                }
+            })
+            .0
+            .on_hover_text("Workspace layouts");
     }
 
     pub fn status_bar(&mut self, ui: &mut egui::Ui, warnings: &[(String, Vec<String>)]) {
